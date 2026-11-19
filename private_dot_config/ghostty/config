@@ -7,6 +7,8 @@ macos-option-as-alt = true
 
 # ===== 主题 =====
 theme = GitHub Dark
+# 背景约 10% 透明，与 iTerm2 一致；macOS 上改这一项要完全退出 Ghostty 再打开才生效
+background-opacity = 0.9
 
 # ===== 窗口默认尺寸（单位是字符列/行）=====
 window-width = 140
