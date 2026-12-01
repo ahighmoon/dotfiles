@@ -58,6 +58,8 @@ Config is split into three layers:
 | `dot_tmux.conf` | `~/.tmux.conf` | macOS & Linux/WSL: tmux config |
 | `dot_vimrc` | `~/.vimrc` | macOS & Linux/WSL: vim config |
 | `private_dot_config/ghostty/config` | `~/.config/ghostty/config` | macOS only: Ghostty terminal config |
+| `dot_hammerspoon/` | `~/.hammerspoon/` | macOS only: Hammerspoon config that re-arranges windows by display role (laptop / portrait / landscape) when external displays are connected, and keeps the landscape display's Spaces in a fixed order; `⌃⌥⌘L` re-runs it. Rules live at the top of `display_roles.lua` |
+| `run_onchange_after_hammerspoon-build-winlist.sh.tmpl` | `~/.hammerspoon/bin/winlist` | macOS only: compiles the `winlist.swift` helper (lists windows on every Space) whenever it changes; needs Xcode Command Line Tools |
 | `private_dot_config/powershell/profile.ps1` | `~/.config/powershell/profile.ps1` | Windows only: shared PowerShell 7 & 5.1 profile (PSReadLine predictions, syntax colors, async `posh-git`); sources `~/.profile.local.ps1` |
 | `run_onchange_windows-install-profile.ps1.tmpl` | `$PROFILE` (loader) | Windows only: points both `PowerShell` and `WindowsPowerShell` `$PROFILE` to `~/.config/powershell/profile.ps1` |
 | `AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json` | Windows Terminal `settings.json` | Windows only: GitHub Dark theme, 83% opacity, `ComicShannsMono Nerd Font`, Ghostty-style split shortcuts |
@@ -69,6 +71,12 @@ Config is split into three layers:
 
 `iterm2/Default.json` is a saved iTerm2 profile (colors + `ComicShannsMonoNF` font);
 import it manually via iTerm2 → Preferences → Profiles → Import JSON Profiles.
+
+Hammerspoon itself is not installed by chezmoi. On a new Mac:
+`brew install --cask hammerspoon`, launch it once, and turn it on in
+System Settings → Privacy & Security → Accessibility. The fixed Space order also
+needs "Automatically rearrange Spaces based on most recent use" turned off
+(System Settings → Desktop & Dock → Mission Control).
 
 ## Machine-private files (not in this repo)
 

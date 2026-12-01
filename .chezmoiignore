@@ -19,6 +19,9 @@ iterm2
 {{ if ne .chezmoi.os "darwin" }}
 # Ghostty 仅在 macOS 部署
 .config/ghostty
+# Hammerspoon 及其编译脚本仅在 macOS 部署
+.hammerspoon
+hammerspoon-build-winlist.sh
 {{ end }}
 
 {{ if eq .chezmoi.os "windows" }}

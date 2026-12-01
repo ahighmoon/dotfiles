@@ -1,0 +1,13 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/bin/sh
+# chezmoi run_onchange script: 编译 Hammerspoon 用的 winlist（列出所有空间里的窗口）。
+# 编译产物 ~/.hammerspoon/bin/winlist 不进仓库，winlist.swift 变了才重新编译。
+# winlist.swift hash: {{ include "dot_hammerspoon/winlist.swift" | sha256sum }}
+set -e
+if ! command -v swiftc >/dev/null 2>&1; then
+  echo "hammerspoon: swiftc not found; install Xcode Command Line Tools, then rerun chezmoi apply" >&2
+  exit 1
+fi
+mkdir -p "$HOME/.hammerspoon/bin"
+swiftc -O -o "$HOME/.hammerspoon/bin/winlist" "$HOME/.hammerspoon/winlist.swift"
+{{- end -}}
