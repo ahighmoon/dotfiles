@@ -16,7 +16,8 @@ M.rules = {
   ["com.google.antigravity"]        = { role = "landscape", mode = "fill" },
 }
 
--- 横屏空间从左到右的顺序。"desktop" 是普通桌面，其余是全屏窗口所属应用（只管本来就全屏的窗口）。
+-- 横屏空间从左到右的顺序。"desktop" 是普通桌面，其余是全屏窗口所属应用。
+-- 列出的应用至少保证一个窗口全屏（一个都没全屏时挑最大的窗口），其余窗口放普通桌面。
 -- 新全屏空间总排在最后，顺序不对时到 Mission Control 里拖缩略图调整。
 -- 前提：系统设置里关掉「根据最近使用自动重新排列空间」（defaults: com.apple.dock mru-spaces = false）。
 M.landscapeOrder = { "com.mitchellh.ghostty", "com.google.antigravity", "desktop", "com.openai.codex" }
@@ -149,11 +150,23 @@ function M.landscapeState(roles)
       if #sp == 1 then
         local isFS = hs.spaces.spaceType(sp[1]) == "fullscreen"
         local it = { id = id, app = app, appName = app:name(), bid = bid, rule = rule, target = L,
-                     spaceID = sp[1], wantFS = isFS or wantFullscreen[id] == true,
-                     onL = hs.spaces.spaceDisplay(sp[1]) == LUUID }
+                     spaceID = sp[1], isFS = isFS, wantFS = isFS or wantFullscreen[id] == true,
+                     area = r.w * r.h, onL = hs.spaces.spaceDisplay(sp[1]) == LUUID }
         table.insert(items, it)
         if it.wantFS then fsCount[bid] = (fsCount[bid] or 0) + 1 end
       end
+    end
+  end
+  -- 列在 landscapeOrder 里的应用至少要有一个全屏窗口；一个都没有时，挑它最大的窗口补上
+  for _, e in ipairs(M.landscapeOrder) do
+    if e ~= "desktop" and not fsCount[e] then
+      local best
+      for _, it in ipairs(items) do
+        if it.bid == e and (not best or it.area > best.area or (it.area == best.area and it.id < best.id)) then
+          best = it
+        end
+      end
+      if best then best.wantFS = true; fsCount[e] = 1 end
     end
   end
   -- 实际顺序：普通桌面记 "desktop"，含规则内窗口的全屏空间记其应用
@@ -586,6 +599,13 @@ local function placeOnLandscape(it, roles, desk, cb)
       end)
     end
     local function moveIn()
+      if (hs.spaces.windowSpaces(it.id) or {})[1] == desk then
+        -- 已经在横屏的目标桌面上：原地铺满，需要全屏就直接进全屏
+        win:maximize(0)
+        log("放置 %s #%d（原地%s）", it.appName, it.id, it.wantFS and "进全屏" or "铺满")
+        if it.wantFS then return after(0.5, function() enterFullscreen(win, it, cb) end) end
+        return cb(true)
+      end
       local s = win:screen()
       if s and s:getUUID() == L:getUUID() then
         -- 在横屏的另一个桌面上：同一块屏换桌面做不到，先弹回笔记本再进来
@@ -634,7 +654,7 @@ local function buildLandscape(roles, report, cb)
   local fsItems, normalItems = {}, {}
   for _, it in ipairs(st.items) do
     if it.wantFS then
-      if not it.onL then
+      if not it.onL or not it.isFS then          -- 不在横屏上，或者在横屏上但还不是全屏
         it.slot = slot[it.bid] or (#M.landscapeOrder + 1)
         table.insert(fsItems, it)
       end
