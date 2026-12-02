@@ -84,6 +84,31 @@ end
 -- 重新全屏失败的窗口，下次整理（含 ⌃⌥⌘L）时补一次全屏
 local wantFullscreen = {}
 
+-- 各应用最近一次全屏的是哪些窗口（窗口编号在应用不重启时不变）。需要补全屏时优先选它们，
+-- 避免两个窗口都退出全屏后选错、跟原来对调。存在 hs.settings 里，重载配置、重启 Hammerspoon 都不丢。
+-- 只在至少有一个全屏窗口时更新，所以窗口都退出全屏时记录保持不变。
+local LAST_FS_KEY = "display_roles.lastFullscreen"
+local lastFS = hs.settings.get(LAST_FS_KEY) or {}
+local function rememberFullscreen(bid, ids)
+  if #ids == 0 then return end
+  local new, old, changed = {}, lastFS[bid] or {}, false
+  for _, id in ipairs(ids) do
+    new[tostring(id)] = true
+    if not old[tostring(id)] then changed = true end
+  end
+  for k in pairs(old) do if not new[k] then changed = true end end
+  if changed then
+    lastFS[bid] = new
+    hs.settings.set(LAST_FS_KEY, lastFS)
+  end
+end
+function M.lastFullscreen() return lastFS end
+-- 手动纠正用：指定某应用「上次全屏」的窗口编号
+function M.setLastFullscreen(bid, ids)
+  lastFS[bid] = nil
+  rememberFullscreen(bid, ids)
+end
+
 -- hs.window.list 只返回当前可见的窗口，其他空间里的要靠 bin/winlist（CGWindowList optionAll）
 local winlist = hs.configdir .. "/bin/winlist"
 function M.allWindowRecords()
@@ -157,16 +182,35 @@ function M.landscapeState(roles)
       end
     end
   end
-  -- 列在 landscapeOrder 里的应用至少要有一个全屏窗口；一个都没有时，挑它最大的窗口补上
+  -- 顺带记下现在全屏的窗口
+  local fsIds = {}
+  for _, it in ipairs(items) do
+    if it.isFS then
+      fsIds[it.bid] = fsIds[it.bid] or {}
+      table.insert(fsIds[it.bid], it.id)
+    end
+  end
+  for bid, ids in pairs(fsIds) do rememberFullscreen(bid, ids) end
+  -- 列在 landscapeOrder 里的应用至少要有一个全屏窗口；一个都没有时补一个：
+  -- 优先选上次全屏的那个窗口，其次选最大的，再按编号
   for _, e in ipairs(M.landscapeOrder) do
     if e ~= "desktop" and not fsCount[e] then
+      local remembered = lastFS[e] or {}
+      local function better(a, b)
+        local ra, rb = remembered[tostring(a.id)] == true, remembered[tostring(b.id)] == true
+        if ra ~= rb then return ra end
+        if a.area ~= b.area then return a.area > b.area end
+        return a.id < b.id
+      end
       local best
       for _, it in ipairs(items) do
-        if it.bid == e and (not best or it.area > best.area or (it.area == best.area and it.id < best.id)) then
-          best = it
-        end
+        if it.bid == e and (not best or better(it, best)) then best = it end
       end
-      if best then best.wantFS = true; fsCount[e] = 1 end
+      if best then
+        best.wantFS = true
+        best.rememberedFS = remembered[tostring(best.id)] == true
+        fsCount[e] = 1
+      end
     end
   end
   -- 实际顺序：普通桌面记 "desktop"，含规则内窗口的全屏空间记其应用
@@ -215,6 +259,25 @@ function M.landscapeState(roles)
   end
   return { ok = ok, orderOK = orderOK, items = items, userCount = userCount, allOnL = allOnL,
            full = full, expected = expected, seqText = names(seq), expectedText = names(expected) }
+end
+
+-- 记下 landscapeOrder 里各应用现在全屏的窗口（不需要三块屏都在，也不需要辅助功能权限）
+function M.snapshotFullscreen()
+  local listed = {}
+  for _, e in ipairs(M.landscapeOrder) do if e ~= "desktop" then listed[e] = true end end
+  local pidApps, fsIds = appsByPid(), {}
+  for _, r in ipairs(M.allWindowRecords()) do
+    local app = pidApps[r.pid]
+    local bid = app and app:bundleID()
+    if bid and listed[bid] and r.alpha > 0 and r.w >= 200 and r.h >= 150 then
+      local sp = hs.spaces.windowSpaces(r.id) or {}
+      if #sp == 1 and hs.spaces.spaceType(sp[1]) == "fullscreen" then
+        fsIds[bid] = fsIds[bid] or {}
+        table.insert(fsIds[bid], r.id)
+      end
+    end
+  end
+  for bid, ids in pairs(fsIds) do rememberFullscreen(bid, ids) end
 end
 
 function M.plan()
@@ -590,7 +653,8 @@ local function placeOnLandscape(it, roles, desk, cb)
         if not shown then log("横屏切不到目标桌面"); return cb(false) end
         win:moveToScreen(L, false, true, 0)
         win:maximize(0)
-        log("放置 %s #%d（%s）", it.appName, it.id, it.wantFS and "全屏" or "普通")
+        log("放置 %s #%d（%s%s）", it.appName, it.id, it.wantFS and "全屏" or "普通",
+          it.rememberedFS and "，按上次全屏的窗口" or "")
         if it.wantFS then
           after(1.0, function() enterFullscreen(win, it, cb) end)
         else
@@ -602,7 +666,8 @@ local function placeOnLandscape(it, roles, desk, cb)
       if (hs.spaces.windowSpaces(it.id) or {})[1] == desk then
         -- 已经在横屏的目标桌面上：原地铺满，需要全屏就直接进全屏
         win:maximize(0)
-        log("放置 %s #%d（原地%s）", it.appName, it.id, it.wantFS and "进全屏" or "铺满")
+        log("放置 %s #%d（原地%s%s）", it.appName, it.id, it.wantFS and "进全屏" or "铺满",
+          it.rememberedFS and "，按上次全屏的窗口" or "")
         if it.wantFS then return after(0.5, function() enterFullscreen(win, it, cb) end) end
         return cb(true)
       end
@@ -792,6 +857,11 @@ function M.start()
   lastSig = screenSignature()                 -- 重载配置时不自动整理
   M.watcher = hs.screen.watcher.new(function() settle:start() end):start()
   M.hotkeyObj = hs.hotkey.bind(M.hotkey[1], M.hotkey[2], function() M.arrange("hotkey") end)
+  -- 每 60 秒记一次各应用全屏的窗口，让「上次全屏的窗口」跟上你手动的切换；整理进行中跳过
+  pcall(M.snapshotFullscreen)
+  M.fsTimer = hs.timer.doEvery(60, function()
+    if not running then pcall(M.snapshotFullscreen) end
+  end)
   local roles, why = M.detectRoles()
   log("已启动；%s", roles and string.format("笔记本=%s 竖屏=%s 横屏=%s",
     roles.laptop:name(), roles.portrait:name(), roles.landscape:name()) or ("当前组合不匹配：" .. why))
